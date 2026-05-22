@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>FlowZap — Automação de Grupos</title>
+  <script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
   <style>
@@ -1148,14 +1149,105 @@ function liveUpdate() {
   msgs.textContent = v2 + Math.floor(Math.random() * 2);
 }
 
+// ─────────────────────────────────────────────────────────────
+// CONEXÃO COM BACKEND REAL
+// ─────────────────────────────────────────────────────────────
+const API = 'https://flowzap-production-5a59.up.railway.app';
+let socket = null;
+let currentSocketId = null;
+
+function initSocket() {
+  if (typeof io === 'undefined') return;
+  socket = io(API, { transports: ['websocket', 'polling'] });
+
+  socket.on('connect', () => {
+    currentSocketId = socket.id;
+    showToast('Conectado ao servidor!', 'success');
+  });
+
+  socket.on('qr', (data) => {
+    document.getElementById('qrLoading').style.display = 'none';
+    document.getElementById('qrImg').src = data.qr;
+    document.getElementById('qrImg').style.display = 'block';
+    document.getElementById('qrLabel').textContent = 'Escaneie com o WhatsApp. Expira em 60 segundos.';
+  });
+
+  socket.on('connected', (info) => {
+    document.getElementById('modalOverlay').classList.remove('open');
+    showToast('Numero ' + info.phone + ' conectado!', 'success');
+    document.getElementById('statusName').textContent = info.phone;
+    document.getElementById('statusLabel').textContent = 'Conectado';
+    loadConnections();
+  });
+
+  socket.on('groups_synced', (list) => {
+    if (list.length > 0) showToast(list.length + ' grupos carregados!', 'success');
+  });
+
+  socket.on('member_joined', (data) => {
+    showToast('+' + data.participants.length + ' novo(s) lead(s) em ' + data.groupName, 'success');
+  });
+
+  socket.on('group_created', (data) => {
+    showToast('Grupo "' + data.name + '" criado automaticamente!', 'success');
+  });
+}
+
+async function loadConnections() {
+  try {
+    const res = await fetch(API + '/api/connections');
+    const list = await res.json();
+    if (list.length > 0) {
+      connections.length = 0;
+      list.forEach(c => connections.push({
+        name: c.name || 'Conta',
+        phone: c.phone,
+        groups: c.groupCount || 0,
+        status: c.status,
+        initials: (c.name || 'C').substring(0, 2).toUpperCase()
+      }));
+      renderConnections();
+    }
+  } catch(e) {}
+}
+
+const _origOpenModal = openModal;
+window.openModal = async function() {
+  document.getElementById('modalOverlay').classList.add('open');
+  document.getElementById('qrLoading').style.display = 'flex';
+  document.getElementById('qrImg').style.display = 'none';
+  document.getElementById('qrLabel').textContent = 'Aguardando QR Code...';
+
+  if (socket && currentSocketId) {
+    try {
+      await fetch(API + '/api/connections', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ socketId: currentSocketId })
+      });
+      return;
+    } catch(e) {}
+  }
+  setTimeout(() => {
+    document.getElementById('qrLoading').style.display = 'none';
+    document.getElementById('qrImg').style.display = 'block';
+    document.getElementById('qrImg').src = 'https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=FlowZapDemo-' + Date.now() + '&bgcolor=ffffff&color=000000';
+    document.getElementById('qrLabel').textContent = 'Modo demonstracao. Conecte o backend para usar de verdade.';
+  }, 1800);
+}
+
 // INIT
 renderGroups();
 renderConnections();
 renderSchedule();
 renderActivity();
 setInterval(liveUpdate, 4000);
+loadConnections();
 
-setTimeout(() => showToast('FlowZap carregado com sucesso!', 'success'), 800);
+setTimeout(() => {
+  showToast('FlowZap carregado com sucesso!', 'success');
+  initSocket();
+}, 800);
 </script>
 </body>
 </html>
