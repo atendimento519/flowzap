@@ -23,7 +23,7 @@ import express from 'express';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
 import cors from 'cors';
-import { makeWASocket, useMultiFileAuthState, DisconnectReason, makeInMemoryStore } from '@whiskeysockets/baileys';
+import { makeWASocket, useMultiFileAuthState, DisconnectReason } from '@whiskeysockets/baileys';
 import { Boom } from '@hapi/boom';
 import QRCode from 'qrcode';
 import cron from 'node-cron';
@@ -66,7 +66,6 @@ async function createConnection(connectionId, socketId) {
   const authDir = `./auth/${connectionId}`;
   const { state, saveCreds } = await useMultiFileAuthState(authDir);
 
-  const store = makeInMemoryStore({ logger });
 
   const sock = makeWASocket({
     auth: state,
@@ -76,7 +75,6 @@ async function createConnection(connectionId, socketId) {
     syncFullHistory: false,
   });
 
-  store.bind(sock.ev);
 
   // ── QR CODE ──────────────────────────────────────────────
   sock.ev.on('connection.update', async (update) => {
